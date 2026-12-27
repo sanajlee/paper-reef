@@ -2123,3 +2123,5 @@ input {
   width: 46px;
   height: 48px;
 }
+.reef-load{max-width:500px;margin:8vh auto;padding:24px;align-self:start;background:#eef9fa;border:1px solid #9acbd8;border-radius:14px;color:#16495a}
+.reef-load button{padding:8px 14px;margin-right:8px;border:1px solid #86b9c7;border-radius:8px;background:#fff;color:#16495a;cursor:pointer}

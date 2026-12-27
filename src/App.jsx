@@ -17,13 +17,9 @@ import seaweed from "./assets/seaweed.png";
 import star from "./assets/star.png"
 import school from "./assets/school.png"
 
-const DEFAULT_TOPICS = [
-  { id: crypto.randomUUID(), name: "Multilingual", icon: "🐟" },
-  { id: crypto.randomUUID(), name: "Reasoning", icon: "🐚" },
-  { id: crypto.randomUUID(), name: "Probing", icon: "🪸" },
-  { id: crypto.randomUUID(), name: "Teaching", icon: "⭐" },
-  { id: crypto.randomUUID(), name: "Fun", icon: "🌿" },
-];
+const DEFAULT_TOPICS = [];
+const GUEST_TOPICS = "paperreef-topics:guest-v2";
+const GUEST_PAPERS = "paperreef-papers:guest-v2";
 
 const DECORATIONS = [
   { src: fish1, className: "fish-one" },
@@ -130,15 +126,43 @@ async function fetchPaperMetadata(input) {
 
 
 
+// Render a fresh archive for every account. No shared signed-in cache.
 export default function App() {
-  const [topics, setTopics] = useState(() =>
-    loadData("paperreef-topics", DEFAULT_TOPICS)
-  );
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+  useEffect(() => {
+    let active = true;
+    let authEventSeen = false;
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((_event,session) => {
+      if (!active) return;
+      authEventSeen = true;
+      setUser(session?.user ?? null);
+      setAuthLoading(false);
+      setAuthError('');
+    });
+    supabase.auth.getSession().then(({data,error}) => {
+      if (!active || authEventSeen) return;
+      if (error) { setAuthError(error.message); setAuthLoading(false); return; }
+      setUser(data.session?.user ?? null);
+      setAuthLoading(false);
+    }).catch(error => { if(active && !authEventSeen) { setAuthError(error.message); setAuthLoading(false); } });
+    if (window.location.hash.includes("access_token")) {
+      // Supabase handles OAuth URL parsing before resolving the session.
+      supabase.auth.getSession().then(({data}) => {
+        if (active && data.session) window.history.replaceState({}, document.title, window.location.pathname);
+      }).catch(()=>{});
+    }
+    return () => { active = false; subscription.unsubscribe(); };
+  }, []);
+  if(authLoading || authError) return <div className="app-shell"><section className="reef-load"><h1>Paper Reef</h1><p>{authError || 'Checking account…'}</p>{authError && <button onClick={()=>window.location.reload()}>Retry</button>}</section></div>;
+  return <ReefArchive key={user?.id || 'guest'} user={user} />;
+}
 
-  const [papers, setPapers] = useState(() =>
-    loadData("paperreef-papers", [])
-  );
-
+function ReefArchive({user}) {
+  const authLoading = false;
+  const [topics, setTopics] = useState(() => user ? [] : loadData(GUEST_TOPICS, DEFAULT_TOPICS));
+  const [papers, setPapers] = useState(() => user ? [] : loadData(GUEST_PAPERS, []));
   const [selectedTopicId, setSelectedTopicId] = useState(null);
   const [selectedPaperId, setSelectedPaperId] = useState(null);
 
@@ -152,123 +176,59 @@ export default function App() {
   const [draggedTopicId, setDraggedTopicId] = useState(null);
   const [dropIndicator, setDropIndicator] = useState(null);
 
-  const [user, setUser] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [syncStatus, setSyncStatus] = useState("local");
-
-  const hasLoadedRemote = useRef(false);
-
+  const [syncStatus, setSyncStatus] = useState(user ? "loading" : "local");
+  const [remoteReady,setRemoteReady] = useState(!user);
+  const [loadError,setLoadError] = useState('');
+  const lastSynced = useRef(null);
+  const userId = user?.id;
   useEffect(() => {
-    localStorage.setItem("paperreef-topics", JSON.stringify(topics));
-  }, [topics]);
-
-  useEffect(() => {
-    localStorage.setItem("paperreef-papers", JSON.stringify(papers));
-  }, [papers]);
-
-  useEffect(() => {
-    let mounted = true;
-
-    async function initAuth() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (!mounted) return;
-
-      setUser(session?.user ?? null);
-      setAuthLoading(false);
-
-      if (window.location.hash.includes("access_token")) {
-            window.history.replaceState(
-              {},
-              document.title,
-              window.location.pathname
-            );
-          }
-
+    if (!userId) {
+      localStorage.setItem(GUEST_TOPICS,JSON.stringify(topics));
+      localStorage.setItem(GUEST_PAPERS,JSON.stringify(papers));
     }
-
-    initAuth();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setUser(session?.user ?? null);
-      }
-    );
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
-
-
+  },[topics,papers,userId]);
   useEffect(() => {
-    if (!user) {
-      hasLoadedRemote.current = false;
-      setSyncStatus("local");
-      return;
-    }
-
-    async function syncInitialData() {
-      setSyncStatus("loading");
-
-      const remote =
-        await loadRemoteData(user.id);
-
-      if (remote) {
-        if (Array.isArray(remote.topics)) {
-          setTopics(remote.topics);
-        }
-
-        if (Array.isArray(remote.papers)) {
-          setPapers(remote.papers);
-        }
-      } else {
-        // 서버에 아직 데이터가 없으면
-        // 현재 local 데이터를 최초 업로드
-        await saveRemoteData(
-          user.id,
-          topics,
-          papers
-        );
-      }
-
-      hasLoadedRemote.current = true;
+    if(!userId) return;
+    let alive = true;
+    setSyncStatus("loading");
+    loadRemoteData(userId).then(remote => {
+      if (!alive) return;
+      const loaded = remote ?? {topics:[],papers:[]};
+      if (!Array.isArray(loaded.topics) || !Array.isArray(loaded.papers)) throw new Error("Archive has an unexpected format");
+      lastSynced.current = JSON.stringify({topics:loaded.topics,papers:loaded.papers});
+      setTopics(loaded.topics);
+      setPapers(loaded.papers);
+      setRemoteReady(true);
       setSyncStatus("synced");
-    }
-
-    syncInitialData();
-  }, [user]);
-
-
+    }).catch(error=>{
+      if(alive) { setLoadError(error.message); setSyncStatus("error"); }
+    });
+    return ()=>{alive=false;};
+  },[userId]);
   useEffect(() => {
-    if (!user) return;
-    if (!hasLoadedRemote.current) return;
-
+    if (!userId || !remoteReady) return;
+    const snapshot = JSON.stringify({topics,papers});
+    if (snapshot === lastSynced.current) return;
+    let active = true;
     setSyncStatus("saving");
-
-    const timer = setTimeout(async () => {
+    const timer=setTimeout(async ()=>{
       try {
-        await saveRemoteData(
-          user.id,
-          topics,
-          papers
-        );
+        await saveRemoteData(userId,topics,papers);
+        if(active) { lastSynced.current=snapshot; setSyncStatus("synced"); }
+      } catch { if(active) setSyncStatus("error"); }
+    },800);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[userId,remoteReady,topics,papers]);
 
-        setSyncStatus("synced");
-      } catch {
-        setSyncStatus("error");
-      }
-    }, 800);
-
-    return () => clearTimeout(timer);
-
-  }, [topics, papers, user]);
-
+  function recoverLegacyGuest() {
+    // Older builds used unscoped cache keys; never automatically attribute this
+    // data to a different account. Keep the original untouched for recovery.
+    const oldTopics = loadData("paperreef-topics",null);
+    const oldPapers = loadData("paperreef-papers",null);
+    if(!Array.isArray(oldTopics) || !Array.isArray(oldPapers)) return;
+    if(!window.confirm("Restore the older local archive into this guest session? It may contain data from an earlier signed-in account. This replaces the current guest archive only.")) return;
+    setTopics(oldTopics); setPapers(oldPapers);
+  }
 
   const selectedPaper = papers.find(
     (paper) => paper.id === selectedPaperId
@@ -329,8 +289,7 @@ export default function App() {
       .maybeSingle();
 
     if (error) {
-      console.error("Remote load failed:", error);
-      return null;
+      throw error;
     }
 
     return data?.data ?? null;
@@ -539,6 +498,13 @@ export default function App() {
     }
   }
 
+  if (user && !remoteReady) return (
+    <div className="app-shell"><section className="reef-load"><h1>Paper Reef</h1>
+      <p>{loadError ? `Could not load your archive: ${loadError}` : 'Loading your reef…'}</p>
+      {loadError && <button onClick={()=>window.location.reload()}>Retry</button>}
+      <button onClick={signOut}>Sign out</button>
+    </section></div>
+  );
   return (
     <div className="app-shell">
 
@@ -567,6 +533,7 @@ export default function App() {
         syncStatus={syncStatus}
         onGoogleLogin={signInWithGoogle}
         onSignOut={signOut}
+        onRecoverLegacy={!user && localStorage.getItem("paperreef-papers") ? recoverLegacyGuest : null}
 
       />
 
@@ -701,7 +668,7 @@ export default function App() {
       key={user?.id || 'local'}
       userId={user?.id || 'local'}
       papers={papers}
-      enabled={!authLoading && (!user || syncStatus !== 'loading')}
+      enabled={remoteReady}
       onMarkRead={(id) => updatePaper(id, { isRead: true })}
       onSavePaper={(paper) => setPapers(prev => [paper, ...prev])}
     />
@@ -730,6 +697,7 @@ function TopicSidebar({
   syncStatus,
   onGoogleLogin,
   onSignOut,
+  onRecoverLegacy,
 
 }) {
   return (
@@ -800,6 +768,7 @@ function TopicSidebar({
         )}
       </div>
 
+      {onRecoverLegacy && <button className="sync-button" onClick={onRecoverLegacy}>Recover old local archive</button>}
       <div className="data-tools">
         <button onClick={onExport}>
           ↥ Export
