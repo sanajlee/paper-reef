@@ -39,3 +39,17 @@ export async function updateCatch(userId, date, assignment, revision) {
   if (reloadError) throw reloadError;
   return latest;
 }
+
+// Settings are kept apart from the archive's JSON snapshot.
+const PREFERENCES_TABLE = 'paper_reef_discovery_preferences';
+export async function loadPreferences(userId) {
+  const { data, error } = await supabase.from(PREFERENCES_TABLE)
+    .select('preferences').eq('user_id',userId).maybeSingle();
+  if (error) throw error;
+  return data?.preferences ?? null;
+}
+export async function savePreferences(userId, preferences) {
+  const { error } = await supabase.from(PREFERENCES_TABLE)
+    .upsert({ user_id:userId, preferences, updated_at:new Date().toISOString() });
+  if (error) throw error;
+}
