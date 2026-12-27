@@ -24,3 +24,14 @@
 .dc-actions button, .dc-actions a { font-family: "Roboto", "Noto Color Emoji", sans-serif; font-size: 12px; }
 .dc-sync { font-size: 11px; color: #4d8195; display: flex; align-items: center; gap: 8px; }
 .dc-sync button { border: 0; background: none; color: #17658a; text-decoration: underline; cursor: pointer; padding: 2px; }
+
+.dc-interest-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;padding:9px 0;border-top:1px solid #b8dce2;border-bottom:1px solid #b8dce2;font-size:12px}
+.dc-interest-bar span{min-width:0;overflow-wrap:anywhere}
+.dc-interest-bar button{flex-shrink:0;cursor:pointer;border:1px solid #86b9c7;background:white;color:#1b6170;border-radius:8px;padding:7px 10px}
+.dc-interest-bar button:disabled{opacity:.5;cursor:not-allowed}
+.dc-settings{padding:14px;margin-bottom:12px;background:#f9ffffd9;border:1px solid #c5e4ea;border-radius:12px}
+.dc-settings h3{margin:0 0 10px;font-size:16px}
+.dc-settings label{display:block;font-size:12px;font-weight:600;margin:10px 0}
+.dc-settings textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;margin-top:5px;padding:8px;border:1px solid #86b9c7;border-radius:8px;background:white;color:#16495a;font-size:13px}
+.dc-settings .dc-check{display:flex;align-items:flex-start;gap:8px;font-weight:400}
+.dc-settings input[type=checkbox]{width:auto;accent-color:#167e88}
