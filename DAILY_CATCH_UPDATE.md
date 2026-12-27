@@ -1,48 +1,41 @@
 # Daily Catch personalization
 
-This is a local source update based on the supplied Paper Reef snapshot
-(a8878c43315f46d883407ee8706107959f4c5267). It has not been deployed.
+This update started from Paper Reef commit a8878c43315f46d883407ee8706107959f4c5267. The source changes are in the daily-catch-v2 review branch.
 
 ## Features
 
 - Enter up to 12 research interests and optional excluded phrases in Daily Catch → Interests.
-- Broad discovery via Crossref, searching up to three interests per day, rotating by date (last 90 days). No API key is required for this public endpoint.
-- Optional Hugging Face Daily Papers feed. This is useful for AI researchers, but not enabled by default.
-- Optional exclusion of vision/image/video model research; the existing regular-expression approach is heuristic and can miss or over-filter papers.
-- Saved title signals plus explicit interests weight the selection.
-- Existing one-catch-per-local-day and single reroll behavior, 50/50 saved/new target (rebalanced if no candidates), reading and saving workflows remain.
-- With no settings, saved unread backlog still works. Post-login settings belong to the signed-in account; guest settings stay local. Existing daily assignments are not replaced by settings edits; tomorrow or a reroll uses the new settings.
-- Crossref does not cover all preprints, not all results have abstracts, and popularity is used only when actual HF votes are available. No live trending inference is claimed for Crossref.
-- New accounts start with empty topics. Existing remote topics/papers are preserved.
-- Signed-in account data is no longer written to shared browser cache. Old unscoped local archive keys remain untouched. A guest can explicitly recover the old cache (only if it belongs to them), export it, and import it into the appropriate account. A new account never automatically imports another session's cache.
-- Archive read errors now block the archive instead of initiating an overwrite. Existing JSON snapshot sync still has last-writer-wins limitations when independent devices edit concurrently. This update does not implement the Research Radar API.
+- Broad discovery via Crossref, rotating up to three configured interests per day (last 90 days); no API key is required for the public endpoint.
+- Optional Hugging Face Daily Papers feed and optional vision/image/video research exclusion. The latter is heuristic and can miss or over-filter papers.
+- Saved title signals plus explicit interests weight the selection. The existing one-catch-per-local-day, single reroll, 50/50 saved/new target (rebalanced if needed), reading and saving workflows remain.
+- With no settings, saved unread backlog still works. Signed-in preferences are account-specific; guest settings stay local. Settings changes affect tomorrow or a reroll, not today's existing selection.
+- Crossref does not cover all preprints; not all records have abstracts. Only actual Hugging Face votes are used for popularity.
+- New accounts start with empty topics; existing remote topics and papers stay intact.
+- Signed-in archives are no longer written to shared browser cache. Legacy local data can be explicitly recovered in a guest session, exported and imported into the appropriate account; do not recover data that is not yours.
+- Archive read failures block the archive instead of initiating an overwrite. Concurrent independent-device archive edits still have last-writer-wins limitations. Research Radar is not part of this update.
 
-## Deployment order
+## Database migration
 
-1. Export your current Paper Reef archive as a backup while signed in.
-2. Verify RLS policies on the existing `paper_reef_data` and `paper_reef_daily_catches` tables only allow the authenticated owner. Their actual database definitions were not in the source ZIP.
-3. Review and apply the additive migration in the existing Supabase project's SQL Editor:
-   `supabase/migrations/202612270001_discovery_preferences.sql`.
-   It creates only the user-owned preferences table and its RLS policies.
-4. Integrate this source update into your existing checkout. Keep existing secrets and environment variables; the ZIP contains none. If the remote repository has advanced from the supplied commit, merge rather than overwriting newer edits.
-5. Run `npm ci`, `node --test tests/dailyCatch.test.js` and `npm run build`.
-6. Test with two separate Google accounts and a logged-out guest. Confirm preference isolation, no archive exposure on account switches, same catch across two devices, reroll, and actual Crossref/Hugging Face requests. Existing GitHub Pages workflow deploys after a main-branch push.
+The following migrations were applied to the Paper Reef Supabase project on 2026-12-27. The repository timestamps match the production migration history:
 
-## Suggested settings for Sol
+- supabase/migrations/20261227082917_discovery_preferences.sql
+- supabase/migrations/20261227082959_discovery_preferences_least_privilege.sql
 
-- multilingual LLM
-- mechanistic interpretability
-- representation geometry
-- lexical semantics
-- language model evaluation
-- cross-lingual transfer
+The first creates only the preference table with owner-scoped RLS. The second revokes all inherited anonymous/authenticated/public permissions and grants authenticated SELECT, INSERT and UPDATE only. Existing archive and catch tables were not modified. Their owner policies were inspected. A rollback-only test verified owner read/insert/upsert, denial of another identity's read/update/upsert, and no remaining test rows. Anon has no table access; authenticated cannot delete or truncate it.
 
-Enable both “Exclude primarily vision, image and video model research”
-and “Include Hugging Face AI papers”.
+If setting up a separate fresh database, review and apply both migrations in order. Do not reapply to the existing project if already recorded.
 
-## Validation performed
+## Before deployment
 
-- Offline unit tests (7) cover configuration, discovery filtering, mocked Crossref responses, source failure, relevance, deduplication and backlog behavior.
-- Production Vite compilation passed. No live Supabase credentials were used;
-  authentication, database migration, cross-device behavior and external API
-  network responses require a staging smoke test before production deployment.
+1. Export a backup of your archive while signed in.
+2. Run npm ci, node --test tests/dailyCatch.test.js, and npm run build.
+3. Smoke-test two Google accounts and a guest, actual API responses, account switches and cross-device Daily Catch consistency. Database isolation has been tested; browser-level two-account integration remains unverified.
+4. Merge the review branch only after checks. The existing Pages workflow deploys pushes to main.
+
+## Suggested settings
+
+Multilingual LLM; mechanistic interpretability; representation geometry; lexical semantics; language model evaluation; cross-lingual transfer. Enable the two optional vision and AI-feed settings as appropriate.
+
+## Validation
+
+Seven unit tests and the production Vite build passed locally; live database ownership and rollback-only checks passed. The active production site is not changed until main is merged.
